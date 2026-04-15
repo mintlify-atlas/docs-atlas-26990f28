@@ -1,0 +1,71 @@
+---
+title: 'Assign apps to groups in Anubis'
+description: 'Learn how LOCAL, VPN_ONLY, and LAUNCH_VPN groups control which apps are frozen and when, so each app only runs under the right network conditions.'
+---
+
+Anubis organizes every managed app into one of three groups. Each group defines a freezing policy: whether the app is disabled when VPN is on, when it is off, or never frozen at all. Assigning apps to the right group is the most important step in setting up Anubis, because the entire freeze-and-launch orchestration flows from these assignments.
+
+## The three groups
+
+| Group | Frozen when VPN is on | Frozen when VPN is off | On tap in the launcher |
+|---|---|---|---|
+| **LOCAL** | Yes | No | Stops VPN, unfreezes app, launches |
+| **VPN\_ONLY** | No | Yes | Starts VPN, unfreezes app, launches |
+| **LAUNCH\_VPN** | Never | Never | Starts VPN (if off), launches |
+
+<AccordionGroup>
+  <Accordion title="LOCAL — apps that must never run through VPN">
+    Apps in the LOCAL group are frozen whenever stealth mode is enabled (VPN on). The system-level freeze (`pm disable-user`) prevents them from running any code, accessing the network, or detecting VPN interfaces.
+
+    When you tap a LOCAL app icon on the Home screen, Anubis calls `launchLocal()`: it stops the VPN, freezes the VPN\_ONLY group, unfreezes the tapped app, and launches it. The app starts on a plain direct connection with no VPN active.
+
+    **Typical candidates:** banking apps, government services, Russian marketplaces, and any app that blocks or restricts access when a VPN is detected.
+  </Accordion>
+
+  <Accordion title="VPN_ONLY — apps that must always run through VPN">
+    Apps in the VPN\_ONLY group are frozen whenever stealth mode is disabled (VPN off). They cannot run, phone home, or leak traffic while the VPN is disconnected.
+
+    When you tap a VPN\_ONLY app icon, Anubis calls `launchWithVpn()`: it starts the VPN, freezes the LOCAL group, unfreezes the tapped app, and launches it. The app starts only after the VPN is confirmed active.
+
+    **Typical candidates:** privacy-sensitive apps, browsers you use over VPN, messaging apps like Telegram.
+  </Accordion>
+
+  <Accordion title="LAUNCH_VPN — apps that trigger VPN on launch but are never frozen">
+    Apps in the LAUNCH\_VPN group are never frozen. They stay enabled at all times, but tapping one triggers the same `launchWithVpn()` sequence: Anubis ensures VPN is on and the LOCAL group is frozen before opening the app.
+
+    Use this group for apps you open frequently and do not want to find frozen, but still want routed through VPN.
+  </Accordion>
+</AccordionGroup>
+
+## Assign apps in the Apps tab
+
+Open the **Apps** tab at the bottom of the Anubis screen. The list shows all installed user apps. Tap any app row to assign it to a group. On first launch, Anubis highlights suggested candidates from the built-in default list — you can accept or adjust these assignments manually.
+
+## Default suggested candidates
+
+Tapping **Auto-select** pre-assigns apps that Anubis recognizes by package name or package prefix.
+
+<CardGroup cols={2}>
+  <Card title="Suggested for LOCAL" icon="shield-xmark">
+    Banks (Sberbank, Tinkoff, VTB, Alfa), government services (Gosuslugi, Mos.ru, Mir Pay), Russian social networks (VK, OK.ru, Mail.ru), marketplaces (Wildberries, Ozon, Avito, Megamarket), telecom apps (MTS, Megafon, Beeline, Tele2), and all Yandex apps — any package starting with `com.yandex.*` or `ru.yandex.*` is automatically included.
+  </Card>
+  <Card title="Suggested for VPN_ONLY" icon="shield-check">
+    Currently, auto-select focuses on LOCAL candidates. Assign privacy apps, foreign messengers, and VPN-dependent tools to VPN\_ONLY manually by tapping their rows.
+  </Card>
+</CardGroup>
+
+## Long-press menu
+
+Long-pressing any app icon on the **Home** screen opens a bottom sheet with three actions:
+
+- **Freeze / Unfreeze** — manually toggle the app's frozen state via `toggleAppFrozen()`, regardless of the current VPN state.
+- **Create shortcut** — pin a home screen shortcut that handles the full freeze + VPN + launch sequence in one tap (see [Pinned shortcuts](/guides/shortcuts)).
+- **Remove from group** — remove the app from its current group without uninstalling it.
+
+<Warning>
+  Do not place your VPN client app in any group. If the VPN client is assigned to LOCAL or VPN\_ONLY, Anubis will freeze it at the wrong moment and fail to start or stop the VPN. Anubis checks for this at enable time and shows an error if the selected client is frozen.
+</Warning>
+
+<Note>
+  Apps not assigned to any group are not managed by Anubis and will not be frozen or have their launch intercepted.
+</Note>

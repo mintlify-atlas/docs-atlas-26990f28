@@ -1,0 +1,108 @@
+---
+title: "Set up Anubis on Android 10 with USB and ADB"
+description: "One-time USB setup guide for Anubis on Android 10. Uses ADB AppControl on a Windows PC to start Shizuku via USB — required once per reboot."
+---
+
+Android 10 does not have Wireless Debugging, so starting Shizuku requires a Windows computer and a USB cable for the initial setup. You only need the computer once per session — after Shizuku is running you can disconnect the cable and use Anubis normally. After each reboot you will need to repeat the ADB step.
+
+<Steps>
+  <Step title="Enable Developer Mode and USB Debugging on your phone">
+    1. Open **Settings** → **About phone**.
+    2. Find **Build number** and tap it **7 times in a row**. Your phone will confirm that you are now a developer.
+    3. Go to **Settings** → **Developer options** (usually under **System** or **Additional settings**).
+    4. Toggle on **USB debugging**.
+  </Step>
+
+  <Step title="Install Shizuku and Anubis on your phone">
+    Download and install both apps from their official sources:
+
+    - **Shizuku**: [shizuku.rikka.app](https://shizuku.rikka.app/download/) — APK, Play Store, and F-Droid links are all listed there.
+    - **Anubis**: download the APK from the [latest GitHub release](https://github.com/sogonov/anubis/releases).
+
+    When installing APKs from outside the Play Store, Android will ask whether to allow installation from that source — tap **Allow**.
+  </Step>
+
+  <Step title="Install ADB AppControl on your Windows computer">
+    Download and install [ADB AppControl](https://adbappcontrol.com/) on your Windows PC. It bundles ADB and provides a terminal window — no separate Android SDK setup is needed.
+  </Step>
+
+  <Step title="Connect your phone via USB and authorise the computer">
+    1. Plug your phone into the computer with a USB cable.
+    2. A dialog will appear on your phone: **Allow USB debugging from this computer?** Tap **Allow** (or **Always allow from this computer** to skip the prompt in future sessions).
+    3. ADB AppControl should detect the device automatically.
+  </Step>
+
+  <Step title="Copy the Shizuku start command from the Shizuku app">
+    Open the **Shizuku** app on your phone. On the main screen, under **Start via ADB**, you will see the exact command you need to run. It looks similar to this:
+
+    ```text
+    adb shell /data/app/~~aBcDeFgH==/moe.shizuku.privileged.api-XyZ12345==/lib/arm64/libshizuku.so
+    ```
+
+    <Warning>
+      The path contains long random strings that are unique to your device and change every time Shizuku is updated. Do not type or guess the path — always copy the command directly from the Shizuku app on your phone.
+    </Warning>
+  </Step>
+
+  <Step title="Run the command in ADB AppControl">
+    1. In ADB AppControl, open **Terminal** (or **ADB Shell** — the exact label depends on the version).
+    2. Paste the command you copied from Shizuku and press Enter.
+
+    If the command succeeds, return to the Shizuku app. The main screen will now show **Shizuku is running**. You can unplug the USB cable.
+  </Step>
+
+  <Step title="Grant permissions in Anubis">
+    Open Anubis. Two permission dialogs will appear:
+
+    1. **Shizuku permission** — allow Anubis to use Shizuku. Required for freezing and unfreezing apps with `pm disable-user`.
+    2. **VPN permission** — allow Anubis to establish a VPN connection. Required for the dummy-VPN disconnect mechanism that reliably stops any VPN client.
+  </Step>
+
+  <Step title="Assign apps to groups and select your VPN client">
+    Go to the **Apps** tab and distribute your apps across the three groups:
+
+    - **Local** — apps that must run without VPN (banking, marketplaces, government services). Frozen when VPN is active.
+    - **VPN only** — apps that only work through VPN. Frozen when VPN is inactive.
+    - **Launch with VPN** — apps that automatically activate VPN when opened. Never frozen.
+
+    Then open the **Settings** tab and select your VPN client. Supported clients (v2rayNG, NekoBox, Happ, v2rayTun, V2Box) work automatically. For any other app, select **Other client** and pick it from the list.
+  </Step>
+</Steps>
+
+<Warning>
+  Shizuku does not survive reboots on Android 10. Each time you restart your phone, you need to connect to your computer and repeat step 6 (running the ADB command) before Anubis can function. The command itself stays the same until Shizuku is updated — at which point the path changes and you must copy it again from the Shizuku app.
+</Warning>
+
+## After each reboot
+
+Every time you reboot your phone, Shizuku stops running. To restart it:
+
+1. Connect your phone to the computer via USB.
+2. Allow USB debugging if prompted.
+3. Open Shizuku, copy the start command (in case it changed after an update).
+4. Run the command in ADB AppControl.
+5. Disconnect USB.
+
+<Tip>
+  Keep ADB AppControl open and the command saved somewhere convenient so the restart process takes under a minute.
+</Tip>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="ADB AppControl does not detect the phone">
+    Make sure USB debugging is enabled in Developer options. Try a different USB cable or port — some cables are charge-only and do not carry data. If prompted on the phone, tap **Allow** to authorise the computer.
+  </Accordion>
+
+  <Accordion title="The ADB command fails with a permission error">
+    Ensure the phone authorised the computer for USB debugging (the dialog on the phone). If the dialog never appeared, toggle USB debugging off and back on with the phone connected, then check the phone screen again.
+  </Accordion>
+
+  <Accordion title="Anubis does not detect Shizuku after running the command">
+    Open **Shizuku** → **Settings** → **App permissions**, find Anubis in the list, and grant it access. This is separate from the Android system permission dialog.
+  </Accordion>
+
+  <Accordion title="The Shizuku command path changed">
+    The path changes whenever Shizuku is updated via the Play Store, F-Droid, or a manual APK install. Always open the Shizuku app and copy the command fresh from the **Start via ADB** section before running it.
+  </Accordion>
+</AccordionGroup>

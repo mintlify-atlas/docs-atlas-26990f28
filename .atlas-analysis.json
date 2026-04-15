@@ -1,0 +1,80 @@
+{
+  "projectType": "general",
+  "projectName": "Anubis",
+  "projectDescription": "An Android app manager that integrates with Shizuku to freeze and unfreeze app groups based on VPN connection state, preventing apps from detecting or leaking data through the VPN.",
+  "theme": "almond",
+  "primaryColor": "#4a5ab8",
+  "lightColor": "#9cacdc",
+  "darkColor": "#ebebf4",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "how-it-works",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Setup",
+            "pages": [
+              "setup/android-11-plus",
+              "setup/android-10"
+            ]
+          },
+          {
+            "group": "Using Anubis",
+            "pages": [
+              "guides/app-groups",
+              "guides/vpn-clients",
+              "guides/launcher",
+              "guides/shortcuts"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/vpn-clients",
+              "reference/architecture",
+              "reference/building",
+              "reference/troubleshooting"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "System-level app freezing via pm disable-user (not sandboxing)",
+    "Three app group policies: Local (No VPN), VPN Only, and Launch with VPN",
+    "Automated VPN orchestration for v2rayNG, NekoBox, Happ, v2rayTun, V2Box",
+    "Custom VPN client support for any installed app",
+    "VPN owner detection via dumpsys connectivity UID resolution",
+    "Multi-step VPN disconnect: API stop → dummy VPN takeover → force-stop",
+    "Home screen launcher with grayscale icons for frozen apps",
+    "Pinned shortcuts that orchestrate freeze/VPN/launch in one tap",
+    "Quick Settings tile toggle",
+    "Auto-freeze on boot and on app launch when VPN is active"
+  ],
+  "publicApiSurface": [
+    "AppGroup enum: LOCAL, VPN_ONLY, LAUNCH_VPN",
+    "StealthOrchestrator.enable(client: SelectedVpnClient)",
+    "StealthOrchestrator.disable(client: SelectedVpnClient, detectedPackage: String?)",
+    "StealthOrchestrator.launchWithVpn(packageName: String, vpnClient: SelectedVpnClient)",
+    "StealthOrchestrator.launchLocal(packageName: String, vpnClient: SelectedVpnClient, detectedPackage: String?)",
+    "StealthOrchestrator.toggleAppFrozen(packageName: String)",
+    "ShizukuManager.freezeApp(packageName: String)",
+    "ShizukuManager.unfreezeApp(packageName: String)",
+    "ShizukuManager.forceStopApp(packageName: String)",
+    "VpnClientManager.detectActiveVpnClient(): VpnClientType?",
+    "VpnClientManager.startVPN(client: SelectedVpnClient)",
+    "VpnClientManager.stopVPN(client: SelectedVpnClient)",
+    "VpnClientType enum: V2RAY_NG, NEKO_BOX, HAPP, V2RAY_TUN, V2BOX",
+    "VpnControlMode enum: SEPARATE, TOGGLE, MANUAL",
+    "StealthState enum: DISABLED, ENABLING, ENABLED, DISABLING"
+  ]
+}

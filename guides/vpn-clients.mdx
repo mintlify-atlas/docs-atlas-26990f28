@@ -1,0 +1,160 @@
+---
+title: 'Configure your VPN client in Anubis'
+description: 'Connect Anubis to a supported VPN client for automatic start and stop, or pick any installed app for manual mode. Shell commands included for each client.'
+---
+
+Anubis needs to know which VPN client to control so it can start and stop the VPN automatically when you toggle stealth mode or launch an app. You select the client once in Settings, and Anubis handles the rest — sending shell commands via Shizuku to start, stop, or toggle the connection without requiring you to open the client manually.
+
+## Control modes
+
+Every client operates in one of three control modes.
+
+<CardGroup cols={2}>
+  <Card title="SEPARATE" icon="arrow-right-arrow-left">
+    Distinct shell commands for start and stop. This is the most reliable mode. Anubis can stop the VPN cleanly without force-killing the process. Currently only NekoBox supports this mode.
+  </Card>
+  <Card title="TOGGLE" icon="toggle-on">
+    A single command that toggles VPN on or off. Used for v2ray/xray-based clients via their widget broadcast receiver. For stopping, Anubis must use a multi-step fallback sequence because a second toggle can immediately re-enable the VPN.
+  </Card>
+  <Card title="MANUAL" icon="hand-pointer">
+    No external control API. Anubis opens the client app and waits for you to connect. Use this for any client not in the known list.
+  </Card>
+  <Card title="Recommended choice" icon="star">
+    **NekoBox** (SEPARATE mode) is the best-supported client. It exposes dedicated exported activities for enable and disable, giving Anubis a reliable and instant stop command.
+  </Card>
+</CardGroup>
+
+## Supported clients
+
+| Client | Package | Mode | Stop method |
+|---|---|---|---|
+| v2rayNG | `com.v2ray.ang` | TOGGLE | Dummy VPN takeover + force-stop |
+| NekoBox | `moe.nb4a` | SEPARATE | API stop activity |
+| Happ | `com.happproxy` | TOGGLE | Dummy VPN takeover + force-stop |
+| v2rayTun | `com.v2raytun.android` | TOGGLE | Dummy VPN takeover + force-stop |
+| V2Box | `dev.hexasoftware.v2box` | TOGGLE | Dummy VPN takeover + force-stop |
+| Any app | — | MANUAL | Force-stop detected package |
+
+## Shell commands used by each client
+
+These are the exact commands Anubis sends via the Shizuku shell. They are standard Android IPC and do not require root.
+
+<Tabs>
+  <Tab title="NekoBox">
+    ```shell start
+    am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickEnableShortcut
+    ```
+    ```shell stop
+    am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickDisableShortcut
+    ```
+  </Tab>
+  <Tab title="v2rayNG">
+    ```shell toggle
+    am broadcast -a com.v2ray.ang.action.widget.click -n com.v2ray.ang/.receiver.WidgetProvider
+    ```
+  </Tab>
+  <Tab title="Happ">
+    ```shell toggle
+    am broadcast -a com.happproxy.action.widget.click -n com.happproxy/.receiver.WidgetProvider
+    ```
+  </Tab>
+  <Tab title="v2rayTun">
+    ```shell toggle
+    am broadcast -a com.v2raytun.android.action.widget.click -n com.v2raytun.android/.receiver.WidgetProvider1x1
+    ```
+  </Tab>
+  <Tab title="V2Box">
+    ```shell toggle
+    am broadcast -a dev.hexasoftware.v2box.action.widget.click -n dev.hexasoftware.v2box/.receiver.WidgetProvider
+    ```
+  </Tab>
+</Tabs>
+
+## VPN stop sequence
+
+Stopping the VPN reliably is harder than starting it. Anubis uses a multi-step approach to ensure the connection is fully down before unfreezing LOCAL apps.
+
+<Steps>
+  <Step title="API stop (SEPARATE mode only)">
+    For NekoBox, Anubis sends the explicit stop command. If the VPN drops within 3 seconds, the sequence ends here. For TOGGLE clients, this step is skipped — a second toggle is unreliable because it can immediately re-enable the VPN.
+  </Step>
+  <Step title="Dummy VPN takeover">
+    Anubis establishes its own VPN service (`StealthVpnService`). Android only allows one active VPN at a time, so taking over revokes the client's VPN. Anubis then tears down its own service. If the VPN drops within 2 seconds, the sequence ends.
+  </Step>
+  <Step title="Force-stop">
+    As a final fallback, Anubis runs `am force-stop` against the detected VPN package (or the configured client if detection failed). This kills the process entirely.
+
+    ```shell
+    am force-stop <package>
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  Apps in the LOCAL group are never unfrozen while VPN is still active. If the stop sequence fails — for example because Shizuku is not running — you will see an error and no apps will be unfrozen.
+</Warning>
+
+## Select your client in Settings
+
+<Steps>
+  <Step title="Open the Settings tab">
+    Tap **Settings** at the bottom of the Anubis screen.
+  </Step>
+  <Step title="Choose a known client">
+    Installed known clients are shown with a radio button. Grayed-out entries are not installed. Tap a row to select it. The current control mode is shown below the client name.
+  </Step>
+  <Step title="Select a custom client">
+    Tap **Other client...** to open an app picker. Anubis lists all installed, non-frozen user apps sorted alphabetically. Tap any app to select it — it will run in MANUAL mode.
+  </Step>
+</Steps>
+
+<Note>
+  If your selected client appears as **Frozen!** in Settings, it means you accidentally added the VPN client to a managed group. Remove it from its group in the Apps tab before enabling stealth mode.
+</Note>
+
+## Active VPN detection
+
+Anubis detects which app currently owns the active VPN connection using two strategies, tried in order:
+
+1. **`dumpsys connectivity`** — Anubis runs `dumpsys connectivity` via Shizuku and parses the output for the `type: VPN[` network entry. It extracts the `OwnerUid` from that block, then resolves the UID to a package name with `pm list packages --uid <uid>`. This works with any VPN client, including custom ones.
+
+2. **Foreground service check** — If the first strategy yields no result, Anubis checks which known client has an active foreground service using `dumpsys activity services <package>`.
+
+The detected package name is shown on the Home screen status card when VPN is active.
+
+## Adding support for a new client
+
+If your VPN client is not in the known list and MANUAL mode is not ideal, you can discover its broadcast API using [jadx](https://github.com/skylot/jadx).
+
+Most v2ray/xray forks share the same pattern:
+
+```text
+Action:   <package>.action.widget.click
+Receiver: <package>.receiver.WidgetProvider
+```
+
+<Steps>
+  <Step title="Find the widget string">
+    In jadx, open **Resources** → `strings.xml` and find the `app_widget_name` entry. Resource names are never obfuscated.
+  </Step>
+  <Step title="Find the broadcast receiver in the manifest">
+    Open the **Manifest** tab and look for a `<receiver>` element that has `android.appwidget.provider` metadata. Note the receiver class name.
+  </Step>
+  <Step title="Find the broadcast action in the receiver code">
+    Navigate to the receiver class in the decompiled source. Look for `setAction("...")` — this string is the broadcast action.
+  </Step>
+  <Step title="Verify the toggle pattern">
+    Check `onReceive()` for an `isRunning ? stop : start` conditional. If it is there, the command is safe to use as a TOGGLE control.
+  </Step>
+  <Step title="Test with adb">
+    ```shell
+    adb shell am broadcast -a <package>.action.widget.click \
+      -n <package>/.receiver.WidgetProvider
+    ```
+    Run it once to start the VPN, and again to stop it.
+  </Step>
+</Steps>
+
+<Tip>
+  This is standard Android IPC discovery. Broadcast actions in exported receivers are public interfaces by design, not protected code. No special tools beyond jadx and adb are required.
+</Tip>

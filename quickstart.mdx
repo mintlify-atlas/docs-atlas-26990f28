@@ -1,80 +1,87 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Get started with Anubis in 5 steps"
+description: "Install Shizuku and Anubis, grant permissions, assign apps to groups, and enable stealth mode for the first time in under 10 minutes."
 ---
 
-## Get started in three steps
+Anubis requires [Shizuku](https://shizuku.rikka.app/) to execute privileged shell commands that freeze and unfreeze apps at the system level. Follow these steps to get Anubis working on your device for the first time. If you're new to Shizuku or ADB, see the detailed setup guide for [Android 11+](/setup/android-11-plus) or [Android 10](/setup/android-10).
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Install Shizuku">
+    Download and install Shizuku from [shizuku.rikka.app](https://shizuku.rikka.app/download/) (Play Store, F-Droid, or direct APK).
 
-### Step 1: Set up your local environment
+    Then start Shizuku using **Wireless Debugging** (Android 11+) or **USB/ADB** (Android 10). The Shizuku app has a built-in guide with screenshots for both methods.
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    <Note>
+      Shizuku is not root. It does not break Knox, affect SafetyNet, or disable banking apps. It is a wrapper around ADB-level permissions.
+    </Note>
+  </Step>
 
-### Step 2: Deploy your changes
+  <Step title="Install Anubis">
+    Download the latest APK from the [GitHub releases page](https://github.com/sogonov/anubis/releases) and install it. Android will ask if you want to allow installing from this source — allow it.
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    Open Anubis. If Shizuku is already running, Anubis will detect it automatically.
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Grant permissions">
+    Anubis needs two permissions to operate:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    1. **Shizuku permission** — a dialog will appear when you first open Anubis. Tap **Allow**. This lets Anubis run `pm disable-user` and `am` commands via the Shizuku user service.
+    2. **VPN permission** — Anubis needs to establish a dummy VPN connection to reliably disconnect your VPN client. Tap **OK** when the system VPN dialog appears.
 
-### Step 3: Go live
+    <Warning>
+      If you accidentally deny the Shizuku permission, go to **Shizuku → Settings → App permissions**, find Anubis, and grant it manually.
+    </Warning>
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Assign apps to groups">
+    Open the **Apps** tab. You'll see all installed apps. Assign each app to one of three groups:
 
-## Next steps
+    | Group | Behavior | Best for |
+    |-------|----------|----------|
+    | **Local (No VPN)** | Frozen when VPN is ON | Banks, government apps, local services |
+    | **VPN Only** | Frozen when VPN is OFF | Privacy-sensitive apps that need VPN |
+    | **Launch with VPN** | Never frozen; launching enables VPN | Browser, messaging apps, streaming |
 
-Now that you have your docs running, explore these key features:
+    Anubis highlights suggested candidates on first launch (banks, marketplaces, `com.yandex.*`, `ru.yandex.*`). Accept the defaults or adjust them manually.
+
+    <Note>
+      Do not assign your VPN client app to any group. Anubis checks this when enabling stealth mode and will show an error if the VPN client is frozen.
+    </Note>
+  </Step>
+
+  <Step title="Select your VPN client and enable stealth mode">
+    Go to the **Settings** tab and choose your VPN client. Known clients (v2rayNG, NekoBox, Happ, v2rayTun, V2Box) are controlled automatically. For any other app, select **Other client** — Anubis will open it and you connect manually.
+
+    Return to the **Home** tab and tap the main toggle to enable stealth mode. Anubis will:
+    1. Freeze all **Local** group apps
+    2. Start your VPN client
+    3. Show the stealth state as **Enabled**
+
+    <Tip>
+      Tap any app icon in the launcher to open it with the correct VPN state automatically — no need to manage the toggle manually each time.
+    </Tip>
+  </Step>
+</Steps>
+
+## What happens next
+
+After you enable stealth mode for the first time, Anubis maintains the correct frozen state automatically:
+- **VPN turns on externally** (outside Anubis): `VpnMonitorService` detects the change and freezes the LOCAL group automatically
+- **VPN turns off externally**: `VpnMonitorService` detects the change and freezes the VPN_ONLY group automatically
+
+After each device reboot, you'll need to restart Shizuku (tap **Start** in the Shizuku app on Android 11+). If you have **Auto-freeze on boot** enabled in Settings, `BootReceiver` runs on startup and freezes both the LOCAL and VPN_ONLY groups (assuming no VPN is active at boot time).
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Setup guides" icon="mobile" href="/setup/android-11-plus">
+    Detailed setup instructions for Android 11+ and Android 10.
+  </Card>
+  <Card title="App groups" icon="layer-group" href="/guides/app-groups">
+    Learn more about group policies and how to organize your apps.
+  </Card>
+  <Card title="VPN clients" icon="network-wired" href="/guides/vpn-clients">
+    Configure known clients or add a custom VPN app.
+  </Card>
+  <Card title="How it works" icon="shield-halved" href="/how-it-works">
+    Understand the freeze mechanism and VPN orchestration logic.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

@@ -1,0 +1,143 @@
+---
+title: "Build Anubis from source on your machine"
+description: "Clone, build, and sign Anubis locally. Covers JDK 17 and SDK 34 requirements, debug and release Gradle commands, signing config, and key dependencies."
+---
+
+Building Anubis from source requires Android Studio (or a standalone JDK 17 installation), the Android SDK targeting API 34, and a device running Android 10 or later with Shizuku installed for testing. The project uses Kotlin with the Compose compiler plugin and KSP for Room annotation processing — all resolved automatically by Gradle on first build.
+
+## Requirements
+
+<CardGroup cols={2}>
+  <Card title="JDK 17+" icon="java">
+    Android Studio Hedgehog or newer ships with JDK 17. If building from the command line, set `JAVA_HOME` to a JDK 17+ installation.
+  </Card>
+  <Card title="Android SDK API 34" icon="mobile">
+    `compileSdk = 34`, `targetSdk = 34`, `minSdk = 29` (Android 10). Install SDK platform 34 via the SDK Manager.
+  </Card>
+  <Card title="Shizuku on device" icon="shield">
+    Required for testing. Install Shizuku from the Play Store or directly from [shizuku.rikka.app](https://shizuku.rikka.app/download/) and start it via Wireless Debugging or ADB before launching the app.
+  </Card>
+  <Card title="Git" icon="code-branch">
+    To clone the repository. Any recent version works.
+  </Card>
+</CardGroup>
+
+## Clone the repository
+
+```bash
+git clone https://github.com/sogonov/anubis.git
+cd anubis
+```
+
+## Build
+
+<Tabs>
+  <Tab title="Debug">
+    Debug builds do not require a signing config. Gradle signs with the debug keystore automatically.
+
+    ```bash
+    ./gradlew assembleDebug
+    ```
+
+    Output APK:
+
+    ```
+    app/build/outputs/apk/debug/anubis-0.1.0-debug.apk
+    ```
+  </Tab>
+  <Tab title="Release">
+    Release builds require a signing config. Create `signing.properties` in the project root before running (see [Signing config](#signing-config) below).
+
+    ```bash
+    ./gradlew assembleRelease
+    ```
+
+    Output APK:
+
+    ```
+    app/build/outputs/apk/release/anubis-0.1.0-release.apk
+    ```
+
+    <Note>
+      Release builds have minification enabled (`isMinifyEnabled = true`) with the default ProGuard optimize rules plus the project's `proguard-rules.pro`.
+    </Note>
+  </Tab>
+</Tabs>
+
+The output filename format is defined in `build.gradle.kts`:
+
+```kotlin app/build.gradle.kts
+output.outputFileName = "anubis-${variant.versionName}-${variant.name}.apk"
+```
+
+## Signing config
+
+Create a file named `signing.properties` in the project root (next to `settings.gradle.kts`). Gradle reads it at build time and applies it to the `release` signing config.
+
+```properties signing.properties
+storeFile=release.keystore
+storePassword=your_keystore_password
+keyAlias=your_key_alias
+keyPassword=your_key_password
+```
+
+<Warning>
+  Do not commit `signing.properties` or your keystore file to version control. Add both to `.gitignore`.
+</Warning>
+
+If `signing.properties` does not exist, Gradle falls back to empty strings for all values, which causes a build failure at the signing step.
+
+## App configuration
+
+These values are set in `app/build.gradle.kts` and affect the installed APK:
+
+| Field | Value |
+|-------|-------|
+| `applicationId` | `sgnv.anubis.app` |
+| `minSdk` | 29 (Android 10) |
+| `targetSdk` | 34 |
+| `compileSdk` | 34 |
+| `versionCode` | 1 |
+| `versionName` | `0.1.0` |
+
+## Key dependencies
+
+| Dependency | Version |
+|-----------|---------|
+| Compose BOM | `2024.05.00` |
+| Compose Material 3 | (via BOM) |
+| Shizuku API | `13.1.5` |
+| Shizuku provider | `13.1.5` |
+| Room runtime | `2.6.1` |
+| Room KTX | `2.6.1` |
+| Room compiler (KSP) | `2.6.1` |
+| Kotlinx Coroutines Android | `1.8.1` |
+| AndroidX Core KTX | `1.13.1` |
+| Lifecycle ViewModel Compose | `2.8.0` |
+| Navigation Compose | `2.7.7` |
+
+<Info>
+  The Shizuku `provider` dependency adds a `ContentProvider` to the manifest that Shizuku uses for inter-process communication. Both `api` and `provider` artifacts are required.
+</Info>
+
+## Build features
+
+The project enables three non-default build features:
+
+```kotlin app/build.gradle.kts
+buildFeatures {
+    compose = true   // Jetpack Compose support
+    aidl  = true     // IUserService AIDL interface generation
+    buildConfig = true
+}
+```
+
+AIDL is required for the `IUserService` interface that Anubis uses to communicate with Shizuku's `UserService`.
+
+## Install to a connected device
+
+```bash install debug build directly
+./gradlew installDebug
+```
+
+This builds and installs in one step. The device must be connected via ADB (USB or Wireless Debugging) with USB debugging authorised.

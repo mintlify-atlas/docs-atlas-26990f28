@@ -1,0 +1,121 @@
+---
+title: "Set up Anubis on Android 11+ without a computer"
+description: "Wireless setup for Anubis on Android 11 and newer — no computer needed. Enable Wireless Debugging, start Shizuku, and grant permissions in about five minutes."
+---
+
+Android 11 introduced Wireless Debugging, which means you can start Shizuku — and therefore Anubis — entirely from your phone, no USB cable or computer needed. The full setup takes about five minutes.
+
+<Steps>
+  <Step title="Install Anubis">
+    Download the APK from the [latest GitHub release](https://github.com/sogonov/anubis/releases) and open the file to install it. Android will ask whether to allow installation from this source — tap **Allow**.
+
+    Open Anubis. If Shizuku is not yet installed, the app will show a prompt with a link to download it.
+  </Step>
+
+  <Step title="Install Shizuku">
+    Shizuku is available from several sources. Choose whichever is most convenient.
+
+    <Tabs>
+      <Tab title="Play Store">
+        Search for **Shizuku** in the Google Play Store and install it.
+      </Tab>
+      <Tab title="F-Droid">
+        Add the Shizuku repository or search for **Shizuku** in F-Droid and install it.
+      </Tab>
+      <Tab title="Direct APK">
+        Download the APK directly from [shizuku.rikka.app](https://shizuku.rikka.app/download/).
+      </Tab>
+    </Tabs>
+
+    <Note>
+      Shizuku is not root. It does not break Knox, trigger SafetyNet or Play Integrity checks, affect banking apps, or void your warranty. It is a convenience wrapper over standard ADB privileges.
+    </Note>
+  </Step>
+
+  <Step title="Enable Developer Mode">
+    1. Open **Settings** → **About phone** (or **About device**).
+    2. Find **Build number**. On some firmware it may be labelled **MIUI version**, **HyperOS version**, or **ColorOS version**.
+    3. Tap **Build number 7 times in a row**. Your phone will prompt for your PIN and then display "You are now a developer."
+  </Step>
+
+  <Step title="Enable Wireless Debugging">
+    1. Return to **Settings** → **Developer options** (usually under **System** or **Additional settings**).
+    2. Toggle on **Wireless debugging** (sometimes called **Wi-Fi debugging**).
+
+    <Warning>
+      Your phone must be connected to a Wi-Fi network for Wireless Debugging to work. The toggle is greyed out without an active Wi-Fi connection.
+    </Warning>
+  </Step>
+
+  <Step title="Start Shizuku via Wireless Debugging">
+    Shizuku includes a built-in guide with screenshots for this step. The short version:
+
+    1. Open the **Shizuku** app and tap **Start via Wireless Debugging**.
+    2. Open the Wireless Debugging notification on your phone and tap **Pair device with pairing code**.
+    3. Enter the pairing code shown in the notification into Shizuku.
+    4. Tap **Start** in Shizuku.
+
+    When it succeeds, the top of the Shizuku screen shows **Shizuku is running**.
+  </Step>
+
+  <Step title="Grant permissions in Anubis">
+    Return to Anubis. Two permission dialogs will appear:
+
+    1. **Shizuku permission** — allow Anubis to use Shizuku. This is required for freezing and unfreezing apps.
+    2. **VPN permission** — allow Anubis to establish a VPN connection. This is needed for the dummy-VPN disconnect mechanism that reliably stops any VPN client.
+  </Step>
+
+  <Step title="Assign apps to groups">
+    Go to the **Apps** tab. Distribute your installed apps across the three groups:
+
+    - **Local** — apps that run without VPN (banking, marketplaces, government services). Frozen when VPN is active.
+    - **VPN only** — apps that only work through VPN. Frozen when VPN is inactive.
+    - **Launch with VPN** — apps that automatically activate VPN when opened (browser, Telegram, YouTube). Never frozen.
+
+    On first launch, Anubis highlights suggested candidates — banks, marketplaces, and common local-market packages. Accept the suggestions or adjust them manually.
+  </Step>
+
+  <Step title="Select your VPN client">
+    Open the **Settings** tab and choose your VPN client. Supported clients (v2rayNG, NekoBox, Happ, v2rayTun, V2Box) work automatically. For any other app, select **Other client** and pick it from the list — Anubis will open it manually when it needs to connect.
+  </Step>
+</Steps>
+
+## Device compatibility notes
+
+<AccordionGroup>
+  <Accordion title="Xiaomi / HyperOS / MIUI">
+    On HyperOS and MIUI 14+, enabling USB debugging requires signing in to a **Mi Account**. Without an account the USB debugging toggle in Developer options is greyed out. Even after signing in, look for a setting called **Disable permission monitoring** (or similar wording) in Developer options and turn it off — otherwise ADB-based tools including Shizuku may be blocked from running.
+  </Accordion>
+
+  <Accordion title="Samsung Knox and banking apps">
+    Shizuku does not modify the Knox security state, does not affect SafetyNet or Play Integrity, and does not interfere with NFC payments. Banking apps, SamsungPay, and any service that checks for root or modified system partitions will continue to work normally. Shizuku is not root.
+  </Accordion>
+
+  <Accordion title="Chinese apps (WeChat, Alipay, UnionPay)">
+    Shizuku does not inject code into other apps' processes, but apps such as WeChat and Alipay aggressively scan the list of installed packages and may flag the presence of an ADB-related tool as a sign of a "modified device." There is at least one confirmed case of a WeChat account being permanently banned after Shizuku was installed. If these apps are critical to you, keep them on a separate device that does not have Shizuku installed.
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Anubis says 'Shizuku is not running' after a reboot">
+    This is expected. Shizuku does not survive reboots on Android 11+ via Wireless Debugging. Open the **Shizuku** app and tap **Start** — it takes about ten seconds and requires no pairing code again.
+
+    <Tip>
+      Keep Shizuku in your home screen dock or quick-access folder so restarting it after a reboot stays fast.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="The Start button in Shizuku is greyed out">
+    Wireless Debugging must be enabled and the phone must be on a Wi-Fi network. Try toggling Wireless Debugging off and back on. On Xiaomi and Honor devices, also check that **Disable permission monitoring** is turned off in Developer options.
+  </Accordion>
+
+  <Accordion title="Pairing succeeded but Shizuku still doesn't start">
+    Try turning Wireless Debugging off and on again after pairing — the underlying connection sometimes stalls. If the problem persists, your device firmware may restrict ADB access. See the Xiaomi/HyperOS note above.
+  </Accordion>
+
+  <Accordion title="Anubis does not detect Shizuku">
+    Shizuku manages its own per-app permission list. Open **Shizuku** → **Settings** → **App permissions**, find Anubis in the list, and grant it access.
+  </Accordion>
+</AccordionGroup>

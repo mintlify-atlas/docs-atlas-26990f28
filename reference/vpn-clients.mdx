@@ -1,0 +1,142 @@
+---
+title: "Supported VPN clients and control modes"
+description: "Full reference for every VPN client Anubis can control: package names, control modes, exact shell commands, and how to discover APIs for other clients."
+---
+
+Anubis can control VPN clients in three ways: SEPARATE (distinct start and stop commands), TOGGLE (a single command that flips the connection on or off), and MANUAL (opens the app so you connect by hand). Five clients have built-in support with known APIs; any other installed app works in MANUAL mode. All commands are executed via Shizuku with ADB-level privileges, which allows Anubis to target receivers that are not exported to regular apps.
+
+## Control modes
+
+<CardGroup cols={2}>
+  <Card title="SEPARATE" icon="arrow-right-arrow-left">
+    Distinct start and stop commands. Anubis can reliably bring the VPN up and down without ambiguity. NekoBox is the only currently supported client using this mode.
+  </Card>
+  <Card title="TOGGLE" icon="toggle-on">
+    A single command switches the VPN on if it is off, and off if it is on. Anubis guards against double-toggling by checking `vpnActive` state before sending the command. v2rayNG, Happ, v2rayTun, and V2Box use this mode.
+  </Card>
+  <Card title="MANUAL" icon="hand">
+    No external control API. Anubis opens the app with a standard launch intent and waits for you to connect manually. Any app you add as a custom client uses this mode.
+  </Card>
+  <Card title="Custom app" icon="puzzle">
+    Select any installed application in **Settings → Other client**. Anubis treats it as MANUAL and opens it via its launcher intent.
+  </Card>
+</CardGroup>
+
+## Supported clients
+
+| Client | Package name | Control mode | Method |
+|--------|-------------|--------------|--------|
+| v2rayNG | `com.v2ray.ang` | TOGGLE | Widget broadcast |
+| NekoBox | `moe.nb4a` | SEPARATE | Exported activities |
+| Happ | `com.happproxy` | TOGGLE | Widget broadcast |
+| v2rayTun | `com.v2raytun.android` | TOGGLE | Widget broadcast |
+| V2Box | `dev.hexasoftware.v2box` | TOGGLE | Widget broadcast |
+| Any app | — | MANUAL | Launcher intent |
+
+## Shell commands by client
+
+<AccordionGroup>
+  <Accordion title="v2rayNG — TOGGLE">
+    v2rayNG exposes a widget receiver that toggles the VPN connection. Anubis sends an `am broadcast` to trigger it. The same command starts and stops the VPN; Anubis only sends it when the current state is the opposite of the desired state.
+
+    ```shell start / stop (toggle)
+    am broadcast -a com.v2ray.ang.action.widget.click -n com.v2ray.ang/.receiver.WidgetProvider
+    ```
+
+    <Note>
+      Because this is a TOGGLE command, Anubis skips it during stop and proceeds directly to the dummy-VPN and force-stop fallback steps.
+    </Note>
+  </Accordion>
+
+  <Accordion title="NekoBox — SEPARATE">
+    NekoBox exports two dedicated shortcut activities, one to enable and one to disable the VPN. This makes it the most reliable client for orchestration — Anubis can always start and stop without ambiguity.
+
+    ```shell start
+    am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickEnableShortcut
+    ```
+
+    ```shell stop
+    am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickDisableShortcut
+    ```
+
+    For SEPARATE clients, Anubis calls the stop command first and waits up to 3 seconds for the VPN network to drop before attempting the dummy-VPN fallback.
+  </Accordion>
+
+  <Accordion title="Happ — TOGGLE">
+    Happ follows the same widget broadcast pattern as v2rayNG. The action and receiver class were discovered via APK analysis with jadx.
+
+    ```shell start / stop (toggle)
+    am broadcast -a com.happproxy.action.widget.click -n com.happproxy/.receiver.WidgetProvider
+    ```
+  </Accordion>
+
+  <Accordion title="v2rayTun — TOGGLE">
+    v2rayTun uses a 1×1 widget receiver (note the `WidgetProvider1x1` class name, which differs from the standard pattern).
+
+    ```shell start / stop (toggle)
+    am broadcast -a com.v2raytun.android.action.widget.click -n com.v2raytun.android/.receiver.WidgetProvider1x1
+    ```
+  </Accordion>
+
+  <Accordion title="V2Box — TOGGLE">
+    V2Box follows the standard v2ray/xray widget broadcast pattern.
+
+    ```shell start / stop (toggle)
+    am broadcast -a dev.hexasoftware.v2box.action.widget.click -n dev.hexasoftware.v2box/.receiver.WidgetProvider
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## VPN stop sequence
+
+Toggle commands are not reliable for stopping a VPN — the client may immediately re-enable itself. Anubis therefore uses a multi-step stop sequence:
+
+<Steps>
+  <Step title="API stop (SEPARATE clients only)">
+    Send the explicit stop command (e.g., `am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickDisableShortcut`). Wait up to 3 seconds for the VPN network to drop. If successful, stop here.
+  </Step>
+  <Step title="Dummy VPN takeover">
+    Start `StealthVpnService`, which calls `VpnService.Builder.establish()` with a minimal configuration. Android allows only one VPN at a time, so the system automatically revokes the running VPN. Anubis then immediately closes its own VPN. Wait up to 2 seconds.
+  </Step>
+  <Step title="Force-stop">
+    Run `am force-stop <package>` against the detected VPN app process. Wait up to 2 seconds for confirmation. Apps are never unfrozen until the VPN is confirmed off.
+  </Step>
+</Steps>
+
+## Discovering APIs for other clients
+
+For VPN clients not listed above, broadcast actions can be identified through static APK analysis using [jadx](https://github.com/skylot/jadx). No protected code needs to be read — broadcast actions are public Android IPC interfaces by design.
+
+<Steps>
+  <Step title="Find the widget name">
+    Open **Resources → res/values/strings.xml** and search for `app_widget_name`. This confirms the app has a home screen widget and tells you its display name.
+  </Step>
+  <Step title="Find the receiver class">
+    Open **AndroidManifest.xml** and search for `<receiver>` elements that contain `android.appwidget.provider` metadata. Note the fully-qualified class name.
+  </Step>
+  <Step title="Find the broadcast action">
+    Navigate to the receiver class in the decompiled source. Search for `setAction(`. The string argument is the broadcast action you will use with `-a`.
+  </Step>
+  <Step title="Verify the toggle pattern">
+    In `onReceive()`, look for a branch that checks whether the VPN is running — typically `isRunning ? stop : start`. This confirms the receiver is a toggle, not a one-way trigger.
+  </Step>
+</Steps>
+
+### Pattern for v2ray and xray forks
+
+All apps derived from v2ray or xray share the same structure:
+
+```
+Broadcast action:  <package>.action.widget.click
+Receiver class:    <package>/.receiver.WidgetProvider
+```
+
+```shell generic toggle command
+am broadcast -a <package>.action.widget.click -n <package>/.receiver.WidgetProvider
+```
+
+Replace `<package>` with the app's package name. If the decompiled receiver class name differs from `WidgetProvider`, use the actual class name after the `/`.
+
+<Tip>
+  Once you have the command, test it directly in an ADB shell before configuring it in Anubis to confirm the toggle works as expected.
+</Tip>

@@ -1,97 +1,64 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Anubis: Android app manager with VPN integration"
+description: "Anubis freezes app groups based on VPN state using pm disable-user — not sandboxing. Frozen apps cannot run, detect network interfaces, or leak data."
 ---
 
-## Setting up
+Anubis is an Android app manager that uses [Shizuku](https://shizuku.rikka.app/) to completely disable apps at the OS level based on your VPN connection state. Unlike sandbox-based solutions (Island, Insular, Shelter), disabled apps cannot run any code, detect any network interfaces, or send any data — making it impossible for them to detect or leak through your VPN.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install Anubis, set up Shizuku, and configure your first app groups in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="How it works" icon="shield-halved" href="/how-it-works">
+    Learn the freeze mechanism, VPN detection, and orchestration logic behind Anubis.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="App groups" icon="layer-group" href="/guides/app-groups">
+    Assign apps to Local, VPN Only, or Launch with VPN groups.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="VPN clients" icon="network-wired" href="/guides/vpn-clients">
+    Configure v2rayNG, NekoBox, Happ, and other supported VPN clients.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why Anubis?
 
-Everything you need to create world-class documentation.
+Sandbox-based solutions isolate apps in a work profile, but those apps **can still detect VPN** through the shared network stack. Anubis uses `pm disable-user` to **completely disable** apps at the system level. A disabled app cannot:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+- Run any background services or receive broadcasts
+- Access network interfaces
+- Detect VPN or proxy settings
+- Send any data
 
-## Need inspiration?
+## Setup paths
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Android 11+" icon="mobile" href="/setup/android-11-plus">
+    Set up wirelessly in minutes — no computer needed.
+  </Card>
+  <Card title="Android 10" icon="usb" href="/setup/android-10">
+    One-time USB setup using ADB AppControl.
+  </Card>
+</CardGroup>
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Three app group policies" icon="sitemap">
+    Local (No VPN), VPN Only, and Launch with VPN — each with different freeze behavior.
+  </Card>
+  <Card title="Auto VPN orchestration" icon="bolt">
+    Auto start/stop for v2rayNG, NekoBox, Happ, v2rayTun, and V2Box.
+  </Card>
+  <Card title="Home screen launcher" icon="grip">
+    Tap app icons to launch with correct VPN state. Grayscale icons show frozen apps.
+  </Card>
+  <Card title="Pinned shortcuts" icon="thumbtack">
+    One-tap home screen shortcuts that orchestrate freeze, VPN, and app launch.
+  </Card>
+  <Card title="Quick Settings tile" icon="toggle-on">
+    Toggle stealth mode directly from the notification shade.
+  </Card>
+  <Card title="Any VPN client" icon="plug">
+    Supports any installed VPN app in manual mode, with auto-detection of active VPN owner.
+  </Card>
+</CardGroup>

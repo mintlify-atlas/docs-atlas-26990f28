@@ -1,0 +1,80 @@
+---
+title: 'Create pinned shortcuts for app groups'
+description: 'Pin Anubis-managed apps to your home screen as shortcuts that handle the full freeze, VPN, and launch sequence automatically in a single tap.'
+---
+
+Pinned shortcuts let you launch any Anubis-managed app directly from your device's home screen without opening the Anubis app first. When you tap a shortcut, Anubis runs the complete orchestration sequence in a transparent background activity — it checks the VPN state, freezes or unfreezes the right groups, and opens the target app, all in one tap. The experience is identical to tapping an icon inside the Anubis launcher, just faster to reach.
+
+## How shortcuts work
+
+Each shortcut stores the target app's package name and its group assignment. When tapped, Android launches `ShortcutActivity`, a transparent activity that:
+
+1. Reads the package name and group from the shortcut intent extras
+2. Binds the Shizuku `UserService` (instant if already connected)
+3. Starts VPN monitoring
+4. Runs `launchLocal()` for LOCAL apps, or `launchWithVpn()` for VPN\_ONLY and LAUNCH\_VPN apps
+5. Finishes itself — the target app appears without any Anubis UI visible
+
+The shortcut icon shows in grayscale if the app is currently frozen, matching the visual convention used inside the launcher.
+
+<Info>
+  Shortcut icons are created using the Android `ShortcutManager` API. Anubis requests a pinned shortcut, and the system displays the standard "Add to home screen?" confirmation dialog.
+</Info>
+
+## Create a shortcut
+
+<Steps>
+  <Step title="Open the Home tab in Anubis">
+    Make sure the app you want to shortcut is already assigned to a group and visible in the icon grid.
+  </Step>
+  <Step title="Long-press the app icon">
+    Hold the icon until the context menu bottom sheet appears. It shows the app name, package name, and current frozen state.
+  </Step>
+  <Step title="Tap 'Create shortcut on home screen'">
+    Android presents a confirmation dialog asking whether to add the shortcut. Tap **Add** to place it on your home screen.
+  </Step>
+  <Step title="Tap the shortcut to launch">
+    From your device's home screen, tap the pinned shortcut. The Anubis orchestration sequence runs invisibly in the background and the target app opens.
+  </Step>
+</Steps>
+
+## What each shortcut does
+
+The behavior when tapping a shortcut mirrors the group's launch policy exactly.
+
+<CardGroup cols={2}>
+  <Card title="LOCAL shortcut" icon="shield-xmark">
+    Stops the VPN if it is active, freezes the VPN\_ONLY group, unfreezes the target app, and launches it on a direct connection.
+  </Card>
+  <Card title="VPN_ONLY shortcut" icon="shield-check">
+    Starts the VPN if it is not active (freezing the LOCAL group), unfreezes the target app, and launches it through the VPN.
+  </Card>
+  <Card title="LAUNCH_VPN shortcut" icon="bolt">
+    Same as VPN\_ONLY — starts VPN if needed, then launches. The app itself is never frozen, so the unfreeze step is skipped if it is already active.
+  </Card>
+  <Card title="Shortcut icon state" icon="eye">
+    The shortcut icon renders in grayscale when the app is frozen, giving you a quick visual cue about the current state without opening Anubis.
+  </Card>
+</CardGroup>
+
+## Requirements and limitations
+
+<Warning>
+  Shizuku must be running when you tap a shortcut. If Shizuku is not active, `ShortcutActivity` cannot execute shell commands and the app will not launch. Start Shizuku via ADB or Wireless Debugging before using shortcuts.
+</Warning>
+
+<AccordionGroup>
+  <Accordion title="Shizuku starts on boot — do I need to do anything?">
+    Shizuku does not persist across reboots by default when started via ADB. After a reboot, you need to restart Shizuku before your shortcuts will work. If you started Shizuku via Wireless Debugging (Android 11+), the pairing persists but you still need to run the Shizuku start command after each boot. Consider setting up Shizuku's built-in boot service if your device supports it.
+  </Accordion>
+  <Accordion title="The shortcut icon does not match the frozen state">
+    Shortcut icons are generated at creation time using the current frozen state. Android caches the icon and does not update it dynamically. The icon inside the Anubis launcher updates in real time, but the pinned shortcut icon is static. Use the Anubis launcher to check current state if in doubt.
+  </Accordion>
+  <Accordion title="Can I create shortcuts for apps not in any group?">
+    No. Shortcuts are created from the long-press menu on the Home screen, which only shows apps already assigned to a group. Assign the app to a group first, then create the shortcut.
+  </Accordion>
+</AccordionGroup>
+
+<Tip>
+  Create shortcuts for apps you open several times a day — a browser you use over VPN, a banking app that needs a direct connection, or Telegram. This removes the need to open Anubis manually for routine launches.
+</Tip>

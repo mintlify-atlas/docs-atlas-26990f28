@@ -1,0 +1,109 @@
+---
+title: 'Use the Anubis home screen launcher'
+description: 'The Home tab shows managed apps as icons with live frozen state. Tap to launch with the correct VPN state, or long-press for freeze controls and shortcuts.'
+---
+
+The Home tab in Anubis acts as a focused launcher for every app you have assigned to a group. Instead of hunting through your device's default home screen or app drawer, you open Anubis, see all managed apps at a glance, and tap once to launch with the correct VPN state automatically applied. You never need to think about whether to turn VPN on or off first — Anubis handles the sequence.
+
+## Reading the icon grid
+
+Apps are arranged in a 4-column grid, grouped by their assignment. Each section is labeled and color-coded:
+
+- **No VPN** (red label) — LOCAL group apps
+- **Launch with VPN** (blue label) — LAUNCH\_VPN group apps  
+- **VPN only** (teal label) — VPN\_ONLY group apps
+
+**Icon color tells you the frozen state at a glance.** A grayscale icon means the app is currently frozen (disabled via `pm disable-user`). A full-color icon means the app is active and enabled. This updates automatically after every freeze or unfreeze operation.
+
+## The stealth mode toggle
+
+At the top of the Home screen is a status card showing the current stealth state and an on/off switch.
+
+<CardGroup cols={2}>
+  <Card title="Stealth disabled" icon="toggle-off">
+    VPN is off. LOCAL apps are unfrozen and accessible. VPN\_ONLY apps are frozen.
+  </Card>
+  <Card title="Stealth enabled" icon="toggle-on">
+    VPN is on. LOCAL apps are frozen. VPN\_ONLY and LAUNCH\_VPN apps are accessible through the VPN.
+  </Card>
+</CardGroup>
+
+Toggling the switch runs the full enable or disable sequence via `StealthOrchestrator`:
+
+- **Enable:** freeze the LOCAL group → start VPN via the configured client
+- **Disable:** stop VPN using the multi-step sequence → freeze the VPN\_ONLY group
+
+A spinner replaces the switch while the transition is in progress. You cannot tap the switch again until the sequence completes.
+
+<Warning>
+  The toggle requires Shizuku to be running and granted permission. If Shizuku is unavailable, the switch is disabled and a warning card appears with a link to download Shizuku.
+</Warning>
+
+## Launching apps from the grid
+
+Tapping an app icon triggers a launch sequence determined by the app's group.
+
+<Tabs>
+  <Tab title="LOCAL apps">
+    Tapping a LOCAL icon calls `launchLocal()`:
+
+    1. If VPN is active, run the full VPN stop sequence
+    2. Freeze the VPN\_ONLY group
+    3. Unfreeze this app
+    4. Launch the app
+
+    If the VPN cannot be stopped, the app is not launched and an error is shown.
+  </Tab>
+  <Tab title="VPN_ONLY and LAUNCH_VPN apps">
+    Tapping either of these calls `launchWithVpn()`:
+
+    1. If VPN is not active, run the enable sequence (freeze LOCAL + start VPN)
+    2. Unfreeze this app (if it is frozen)
+    3. Launch the app
+
+    The app opens only after VPN is confirmed active.
+  </Tab>
+</Tabs>
+
+<Info>
+  After launching an app, Anubis remains in the background. The launched app's frozen state is reflected on the next time you open the Home tab.
+</Info>
+
+## Long-press context menu
+
+Long-pressing any icon opens a bottom sheet with the app's name, package name, and current frozen status. Three actions are available:
+
+<Steps>
+  <Step title="Freeze or unfreeze manually">
+    Tap **Freeze** or **Unfreeze** to toggle the app's state immediately, regardless of the current VPN state. This calls `toggleAppFrozen()` directly.
+
+    Use this when you want to temporarily enable an app without changing the global stealth state — for example, to update it, then freeze it again.
+  </Step>
+  <Step title="Create a home screen shortcut">
+    Tap **Create shortcut on home screen** to pin a shortcut for this app. The shortcut replicates the full launch sequence in a single tap from your device's home screen. See [Pinned shortcuts](/guides/shortcuts) for details.
+  </Step>
+  <Step title="Remove from group">
+    Tap **Remove from group** to unassign the app. It disappears from the Home screen grid immediately. The app is not uninstalled and is not frozen as part of this action.
+  </Step>
+</Steps>
+
+## Quick Settings tile
+
+Anubis provides a Quick Settings tile so you can toggle stealth mode directly from the notification shade without opening the app.
+
+<Steps>
+  <Step title="Add the tile">
+    Pull down the notification shade, tap the edit (pencil) button, and drag the Anubis tile into your active tiles.
+  </Step>
+  <Step title="Toggle from the shade">
+    Tap the Anubis tile to enable or disable stealth mode. The same enable/disable sequence runs as when you use the switch on the Home screen.
+  </Step>
+</Steps>
+
+<Note>
+  The Quick Settings tile requires Shizuku to be running. If Shizuku is not active when you tap the tile, the operation will fail silently or show a system toast. Start Shizuku first, then use the tile.
+</Note>
+
+## Network check card
+
+Below the app grid, the Home screen has a **Network** card. Tap **Check** to run a connectivity test that shows ping, country, and city based on your current IP. The IP address itself is hidden by default; tap **Show IP and provider** to reveal it. Use this to confirm whether VPN is routing traffic correctly before launching sensitive apps.

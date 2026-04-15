@@ -1,0 +1,112 @@
+---
+title: "Anubis: system-level app freezing for Android"
+description: "Anubis uses pm disable-user to freeze app groups at the OS level based on VPN state — not sandboxing. Requires Android 10+, Shizuku, and a VPN client."
+---
+
+Anubis is an Android app manager that freezes and unfreezes groups of apps based on your VPN connection state. It uses [Shizuku](https://shizuku.rikka.app/) to run `pm disable-user --user 0 <package>` — the same command Android itself uses to disable system apps — which completely removes the app from the OS until you unfreeze it. A frozen app cannot run, receive broadcasts, access network interfaces, or detect that a VPN is active.
+
+## The problem with sandbox solutions
+
+Tools like Island, Insular, and Shelter isolate apps inside a work profile. This prevents those apps from reading your personal files, but they still share the same network stack as the main profile. An app running in a work profile can still query network interfaces, detect a VPN tunnel, or check for proxy settings — and act accordingly.
+
+`pm disable-user` is a fundamentally different approach. Rather than isolating the app, it disables it entirely at the package manager level. The OS treats it as if it were never installed. There is no code running, no service polling the network, and no way for the app to observe anything on the device.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install Anubis, grant permissions, and configure your first app groups.
+  </Card>
+  <Card title="How it works" icon="shield-halved" href="/how-it-works">
+    Freeze mechanism, VPN orchestration, app groups, and stealth state lifecycle.
+  </Card>
+  <Card title="Android 11+ setup" icon="mobile" href="/setup/android-11-plus">
+    Wireless Debugging setup — no computer required.
+  </Card>
+  <Card title="Android 10 setup" icon="usb" href="/setup/android-10">
+    One-time USB ADB setup for Android 10 devices.
+  </Card>
+</CardGroup>
+
+## Requirements
+
+Anubis requires three things before it can manage apps:
+
+<CardGroup cols={2}>
+  <Card title="Android 10+ (API 29)" icon="mobile-screen">
+    The `pm disable-user --user 0` command and ConnectivityManager VPN callbacks used by Anubis require Android 10 or later.
+  </Card>
+  <Card title="Shizuku" icon="terminal">
+    [Shizuku](https://shizuku.rikka.app/) provides a persistent shell running as the `shell` user, which Anubis uses to execute freeze and VPN control commands.
+  </Card>
+  <Card title="At least one VPN client" icon="network-wired">
+    Anubis orchestrates your VPN client — it does not provide VPN connectivity itself. Install v2rayNG, NekoBox, or any other VPN app first.
+  </Card>
+  <Card title="VPN permission" icon="lock">
+    Anubis needs the Android VPN permission so it can establish a dummy VPN connection during the disconnect sequence to reliably revoke the real VPN.
+  </Card>
+</CardGroup>
+
+## How freezing works
+
+When Anubis freezes an app, it runs the following command through Shizuku:
+
+```shell
+pm disable-user --user 0 com.example.app
+```
+
+The `--user 0` flag targets the primary user. The OS marks the package as disabled: it disappears from the launcher, all its services stop, and it cannot be started by any means until it is re-enabled. To unfreeze:
+
+```shell
+pm enable com.example.app
+```
+
+Anubis handles both commands automatically. You never need to run them manually.
+
+<Note>
+  Freezing via `pm disable-user` is reversible. Your app data is preserved and the app returns to its normal state when unfrozen.
+</Note>
+
+## App groups
+
+Every app you manage in Anubis belongs to one of three groups. The group determines when the app is frozen and when it is allowed to run:
+
+| Group | Frozen when | Purpose |
+|---|---|---|
+| **Local** | VPN is active | Apps that must use a direct connection — e.g. banking apps that block VPN IPs |
+| **VPN Only** | VPN is inactive | Apps that should only ever run through VPN — e.g. privacy-sensitive apps |
+| **Launch with VPN** | Never | Apps that are always accessible but trigger VPN activation when launched |
+
+## Supported VPN clients
+
+Anubis has built-in control APIs for five clients and falls back to manual mode for any other installed VPN app:
+
+| Client | Control mode |
+|---|---|
+| v2rayNG | Auto (widget broadcast toggle) |
+| NekoBox | Full (separate start and stop commands) |
+| Happ | Auto (widget broadcast toggle) |
+| v2rayTun | Auto (widget broadcast toggle) |
+| V2Box | Auto (widget broadcast toggle) |
+| Any other app | Manual (Anubis opens the app; you connect) |
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Home screen launcher" icon="grip">
+    Manage and launch apps from within Anubis. Frozen apps display with grayscale icons. Long-press any icon to freeze, unfreeze, or change groups.
+  </Card>
+  <Card title="Pinned shortcuts" icon="thumbtack">
+    Create home screen shortcuts for any managed app. One tap orchestrates freeze, VPN state, and app launch automatically.
+  </Card>
+  <Card title="Quick Settings tile" icon="toggle-on">
+    Add the Anubis tile to your notification shade to enable or disable stealth mode without opening the app.
+  </Card>
+  <Card title="Auto-freeze on boot" icon="power-off">
+    Anubis freezes the correct group on device boot based on whether a VPN is already active.
+  </Card>
+  <Card title="VPN owner detection" icon="magnifying-glass">
+    Detects which app owns the active VPN by resolving the owner UID from `dumpsys connectivity` — works with any client.
+  </Card>
+  <Card title="Network check" icon="globe">
+    Ping, country, and city lookup to verify your connection. IP address is hidden by default for privacy.
+  </Card>
+</CardGroup>

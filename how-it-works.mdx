@@ -1,0 +1,246 @@
+---
+title: "How Anubis freezes apps and orchestrates VPN"
+description: "Deep dive into pm disable-user freezing, three app group policies, VPN start and stop sequences, VPN owner detection, and the StealthState lifecycle."
+---
+
+Anubis coordinates three subsystems — Shizuku shell execution, VPN client control, and Android's package manager — to enforce network isolation at the OS level. This page explains each mechanism in detail so you understand exactly what happens when you toggle stealth mode or launch an app.
+
+## Freeze mechanism
+
+Anubis freezes apps by running a shell command through Shizuku's `UserService` (a persistent process running as the Android `shell` user):
+
+```shell
+# Freeze an app
+pm disable-user --user 0 com.example.app
+
+# Unfreeze an app
+pm enable com.example.app
+```
+
+`pm disable-user --user 0` marks the package as disabled for the primary user at the package manager level. Once disabled, the app:
+
+- Has no running processes — no services, no receivers, no jobs
+- Cannot be started by any intent, including system broadcasts
+- Cannot access any network interface or detect a VPN tunnel
+- Disappears from the launcher and system app list
+
+This is not sandboxing or process isolation. The app does not exist in any running form. Unfreeze restores it to its previous state with all data intact.
+
+<Warning>
+  Anubis will not freeze your selected VPN client. If the VPN client package is frozen when you try to enable stealth mode, Anubis aborts with an error and leaves all apps unfrozen.
+</Warning>
+
+## App groups
+
+Every app you add to Anubis belongs to one of three groups defined in the `AppGroup` enum:
+
+<AccordionGroup>
+  <Accordion title="LOCAL — no VPN group">
+    Apps in this group must not run while a VPN is active. Typical use: banking apps, apps that block VPN IP ranges, or apps that should only access local network resources.
+
+    **Behavior:**
+    - Frozen automatically when stealth mode is enabled (VPN turns on)
+    - Unfrozen only when you explicitly launch them from the Anubis launcher or a pinned shortcut
+    - Launching a Local app while VPN is active triggers the full VPN stop sequence first
+  </Accordion>
+  <Accordion title="VPN_ONLY — VPN only group">
+    Apps in this group must only run through VPN. Typical use: privacy-sensitive apps, apps you only want to use over an encrypted tunnel.
+
+    **Behavior:**
+    - Frozen automatically when stealth mode is disabled (VPN turns off)
+    - Unfrozen only when you explicitly launch them from the Anubis launcher or a pinned shortcut
+    - Launching a VPN Only app triggers the full VPN start sequence first
+  </Accordion>
+  <Accordion title="LAUNCH_VPN — launch with VPN group">
+    Apps in this group are never frozen. However, launching one triggers VPN activation if VPN is not already active.
+
+    **Behavior:**
+    - Always accessible — no freeze/unfreeze cycle
+    - Launching triggers: freeze LOCAL group → start VPN → open app
+    - Useful for apps that work on both connections but that you prefer to use over VPN
+  </Accordion>
+</AccordionGroup>
+
+### Freeze logic by stealth transition
+
+| Transition | Action |
+|---|---|
+| Enable stealth (VPN on) | Freeze all **LOCAL** apps |
+| Disable stealth (VPN off) | Freeze all **VPN_ONLY** apps |
+| Launch VPN Only or Launch with VPN app | Unfreeze that specific app only |
+| Launch Local app | Unfreeze that specific app only (after VPN stops) |
+| Boot with VPN already active | Freeze **LOCAL** apps only |
+
+<Note>
+  Only the group relevant to the current transition is frozen during a state change. The other group stays in its current state and is only unfrozen when the user explicitly launches an app from it.
+</Note>
+
+## Stealth state lifecycle
+
+`StealthOrchestrator` tracks the current state using the `StealthState` enum:
+
+```
+DISABLED ──── enable() ────► ENABLING ──── success ────► ENABLED
+   ▲                                                         │
+   │                                                    disable()
+   │                                                         │
+   └──────── success ──── DISABLING ◄──────────────────────┘
+```
+
+| State | Meaning |
+|---|---|
+| `DISABLED` | VPN is off; VPN_ONLY apps are frozen |
+| `ENABLING` | Freezing LOCAL apps and starting VPN |
+| `ENABLED` | VPN is on; LOCAL apps are frozen |
+| `DISABLING` | Stopping VPN and freezing VPN_ONLY apps |
+
+If VPN state changes outside Anubis (e.g. via Quick Settings tile or a pinned shortcut), `syncState()` is called on resume to realign the in-memory state with reality.
+
+## VPN start mechanism
+
+When stealth mode is enabled, Anubis starts your VPN client using one of three control modes:
+
+<Tabs>
+  <Tab title="SEPARATE (NekoBox)">
+    NekoBox exposes dedicated exported activities for starting and stopping. Anubis calls them directly — no toggle ambiguity.
+
+    ```shell
+    # Start
+    am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickEnableShortcut
+
+    # Stop
+    am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickDisableShortcut
+    ```
+
+    SEPARATE mode is the most reliable. Anubis knows exactly which command starts and which stops.
+  </Tab>
+  <Tab title="TOGGLE (v2rayNG, Happ, v2rayTun, V2Box)">
+    These clients expose a widget broadcast receiver that toggles VPN on or off. Anubis sends the broadcast only when VPN is currently off (to avoid accidentally toggling it off again).
+
+    ```shell
+    # v2rayNG
+    am broadcast -a com.v2ray.ang.action.widget.click -n com.v2ray.ang/.receiver.WidgetProvider
+
+    # Happ
+    am broadcast -a com.happproxy.action.widget.click -n com.happproxy/.receiver.WidgetProvider
+
+    # v2rayTun
+    am broadcast -a com.v2raytun.android.action.widget.click -n com.v2raytun.android/.receiver.WidgetProvider1x1
+
+    # V2Box
+    am broadcast -a dev.hexasoftware.v2box.action.widget.click -n dev.hexasoftware.v2box/.receiver.WidgetProvider
+    ```
+
+    <Info>
+      All v2ray/xray forks share the same broadcast pattern: `<package>.action.widget.click` targeting `<package>/.receiver.WidgetProvider`. This makes it straightforward to discover the correct command for any fork using APK analysis.
+    </Info>
+  </Tab>
+  <Tab title="MANUAL (any other client)">
+    For clients with no known API, Anubis opens the app using Android's standard launcher intent (`packageManager.getLaunchIntentForPackage()`) and waits for you to connect manually. No shell command is sent.
+
+    After toggling stealth mode with a MANUAL client, you see a message prompting you to connect VPN in the opened app. The stealth state moves to `ENABLED` immediately — Anubis does not wait for VPN confirmation in this mode.
+  </Tab>
+</Tabs>
+
+## VPN stop mechanism
+
+Stopping a VPN client reliably is harder than starting one. A toggle broadcast can re-enable VPN if the timing is wrong. Anubis uses a three-step sequence and stops as soon as any step confirms VPN is off:
+
+<Steps>
+  <Step title="API stop (SEPARATE mode only)">
+    For NekoBox and other SEPARATE-mode clients, Anubis sends the explicit stop command and waits up to 3 seconds for the VPN to drop.
+
+    ```shell
+    am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickDisableShortcut
+    ```
+
+    TOGGLE-mode clients skip this step entirely — sending another toggle while VPN is active would just turn it back on again.
+  </Step>
+  <Step title="Dummy VPN takeover">
+    Anubis establishes its own VPN connection using Android's `VpnService` API. When a new VPN comes up, Android automatically tears down the existing one. Anubis then immediately closes its own dummy VPN. This is why Anubis needs the VPN permission.
+
+    Anubis waits up to 2 seconds after the dummy VPN disconnects to confirm the real VPN is gone.
+  </Step>
+  <Step title="Force-stop the VPN app">
+    If the VPN is still active after the dummy takeover, Anubis force-stops the detected VPN process:
+
+    ```shell
+    am force-stop com.v2ray.ang
+    ```
+
+    The target package is the detected VPN owner (see VPN detection below), falling back to your configured client's package name if detection failed. Anubis waits up to 2 seconds for confirmation.
+
+    <Warning>
+      If all three steps fail to bring VPN down, Anubis aborts the disable sequence. The stealth state returns to `ENABLED` and your apps remain frozen. Check that Shizuku is running and that no system restriction is preventing `am force-stop`.
+    </Warning>
+  </Step>
+</Steps>
+
+## VPN detection
+
+Anubis detects which app currently owns the active VPN using two strategies. The first success wins:
+
+### Strategy 1: `dumpsys connectivity` (authoritative)
+
+Anubis reads the VPN network section from `dumpsys connectivity`, extracts the `OwnerUid`, and resolves the UID to a package name:
+
+```shell
+# Extract UID from VPN network entry
+dumpsys connectivity | grep -A 30 'type: VPN[' | grep -oE 'OwnerUid: [0-9]+' | head -1
+
+# Resolve UID to package name
+pm list packages --uid <uid>
+```
+
+This works for any VPN client — including unknown or custom ones — because Android always records the owner UID in the connectivity service.
+
+<Info>
+  On newer Android versions the format changes to `Transports: VPN`. Anubis falls back to this pattern automatically if the first grep returns nothing.
+</Info>
+
+### Strategy 2: foreground service scan
+
+If `dumpsys connectivity` returns no result, Anubis scans each known VPN client to find the one with an active foreground service:
+
+```shell
+dumpsys activity services <package> | grep -c 'isForeground=true'
+```
+
+The first known client with a foreground service count greater than zero is treated as the active VPN owner.
+
+## Shell command reference
+
+All commands below are run via Shizuku's `UserService` as the `shell` user.
+
+<CodeGroup>
+
+```shell freeze / unfreeze
+# Freeze an app
+pm disable-user --user 0 com.example.app
+
+# Unfreeze an app
+pm enable com.example.app
+```
+
+```shell vpn start (NekoBox)
+am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickEnableShortcut
+```
+
+```shell vpn stop (NekoBox)
+am start -n moe.nb4a/io.nekohasekai.sagernet.ui.QuickDisableShortcut
+```
+
+```shell vpn toggle (v2rayNG)
+am broadcast -a com.v2ray.ang.action.widget.click -n com.v2ray.ang/.receiver.WidgetProvider
+```
+
+```shell force stop a client
+am force-stop com.v2ray.ang
+```
+
+```shell detect vpn owner
+dumpsys connectivity | grep -A 30 'type: VPN[' | grep -oE 'OwnerUid: [0-9]+' | head -1
+pm list packages --uid <uid>
+```
+
+</CodeGroup>

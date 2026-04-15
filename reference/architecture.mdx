@@ -1,0 +1,192 @@
+---
+title: "Anubis architecture: Shizuku, VPN, and state"
+description: "Technical overview of Anubis: StealthOrchestrator state machine, Shizuku AIDL pattern, VPN detection strategies, Room data model, and component data flow."
+---
+
+Anubis is built around a single coordinating class, `StealthOrchestrator`, that sequences freeze and VPN operations in the correct order while preventing race conditions. Below that, `ShizukuManager` owns all privileged shell execution, `VpnClientManager` owns VPN state and client commands, and a Room database stores which apps belong to which group. Several Android services handle background concerns — monitoring VPN changes, establishing the dummy disconnect VPN, responding to Quick Settings, and auto-freezing on boot.
+
+## Component overview
+
+<CardGroup cols={2}>
+  <Card title="StealthOrchestrator" icon="circle-nodes">
+    Core state machine. Coordinates freeze/unfreeze operations with VPN start/stop. Exposes a `StealthState` flow consumed by the UI.
+  </Card>
+  <Card title="ShizukuManager" icon="terminal">
+    Manages the Shizuku binder lifecycle and AIDL `UserService`. All `pm` and `am` shell commands flow through here.
+  </Card>
+  <Card title="VpnClientManager" icon="shield">
+    Monitors VPN network state via `ConnectivityManager.NetworkCallback`. Sends client-specific start/stop commands and detects which app owns the active VPN.
+  </Card>
+  <Card title="AppRepository + Room" icon="database">
+    Persists the `ManagedApp` table (package name + `AppGroup`). `AppGroup` is stored as a string via a Room `TypeConverter`.
+  </Card>
+  <Card title="VpnMonitorService" icon="eye">
+    Foreground service. Registers its own `NetworkCallback` to auto-freeze app groups when the VPN changes state outside of Anubis.
+  </Card>
+  <Card title="StealthVpnService" icon="plug">
+    Dummy `VpnService`. Establishes a minimal VPN to revoke any active VPN, then immediately closes. Used as step 2 of the stop sequence.
+  </Card>
+  <Card title="BootReceiver" icon="power-off">
+    `BroadcastReceiver` for `ACTION_BOOT_COMPLETED`. When `freeze_on_boot` preference is enabled, waits up to 10 seconds for Shizuku, then freezes both LOCAL and VPN_ONLY groups.
+  </Card>
+  <Card title="StealthTileService" icon="grid">
+    Quick Settings tile. Calls the same `StealthOrchestrator.enable()` / `disable()` path as the main UI toggle.
+  </Card>
+</CardGroup>
+
+## StealthOrchestrator state machine
+
+`StealthOrchestrator` is the single source of truth for whether stealth mode is active. It transitions through four states:
+
+| State | Meaning |
+|-------|---------|
+| `DISABLED` | VPN is off; LOCAL apps may be frozen from a prior session but VPN_ONLY are unfrozen |
+| `ENABLING` | Freeze LOCAL → start VPN in progress |
+| `ENABLED` | VPN confirmed active; LOCAL group is frozen |
+| `DISABLING` | Stop VPN → freeze VPN_ONLY in progress |
+
+### Enable sequence
+
+When the user taps the toggle to turn stealth on, `StealthOrchestrator.enable()` runs:
+
+1. Check Shizuku is available and has permission.
+2. Verify the selected VPN client package is not itself frozen (returns an error if it is).
+3. Freeze all apps in the `LOCAL` group via `pm disable-user --user 0 <package>`.
+4. Send the VPN start command via `VpnClientManager.startVPN()`.
+5. Transition state to `ENABLED`.
+
+### Disable sequence
+
+`StealthOrchestrator.disable()` runs the multi-step VPN stop sequence (API stop → dummy VPN → force-stop), then freezes `VPN_ONLY` apps, then transitions to `DISABLED`. Apps are never unfrozen while the VPN is still confirmed active.
+
+## ShizukuManager and the AIDL UserService pattern
+
+Shizuku grants apps a handle to a privileged process running as the `shell` user. Anubis communicates with it via AIDL:
+
+1. `ShizukuManager.startListening()` registers binder-received and binder-dead listeners.
+2. When the binder arrives and permission is granted, `bindUserService()` calls `Shizuku.bindUserService()` with a `UserServiceArgs` descriptor pointing at `sgnv.anubis.app.shizuku.UserService`.
+3. On connection, `userService` is set to an `IUserService.Stub.asInterface(binder)` proxy.
+4. All shell commands call `userService.execCommand(args)` or `userService.execCommandWithOutput(args)` over this AIDL interface.
+
+`ShizukuStatus` reflects the current readiness:
+
+| Status | Meaning |
+|--------|---------|
+| `UNAVAILABLE` | Shizuku binder is not reachable (`pingBinder()` returns false) |
+| `NO_PERMISSION` | Binder is live but the app has not been granted permission |
+| `READY` | Binder live and permission granted; `UserService` is bound |
+
+The key shell commands executed through `ShizukuManager`:
+
+```shell freeze an app
+pm disable-user --user 0 <package>
+```
+
+```shell unfreeze an app
+pm enable <package>
+```
+
+```shell force-stop a process
+am force-stop <package>
+```
+
+## VpnClientManager and VPN detection
+
+`VpnClientManager` uses two mechanisms: a `ConnectivityManager.NetworkCallback` for live state changes, and a multi-strategy owner detection for identifying which app owns the VPN.
+
+### Network monitoring
+
+```kotlin
+NetworkRequest.Builder()
+    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+    .build()
+```
+
+`onAvailable` sets `vpnActive = true` and launches owner detection. `onLost` rechecks all networks before setting `vpnActive = false`, guarding against transient network switches.
+
+### VPN owner detection (two strategies)
+
+**Strategy 1 — `dumpsys connectivity`** (authoritative, works for any app):
+
+```shell strategy 1
+dumpsys connectivity 2>/dev/null | grep -A 30 'type: VPN[' | grep -oE 'OwnerUid: [0-9]+' | head -1 | grep -oE '[0-9]+'
+```
+
+The UID is then resolved to a package name with:
+
+```shell resolve uid to package
+pm list packages --uid <uid> 2>/dev/null | head -1
+```
+
+**Strategy 2 — foreground service check** (fallback for known clients):
+
+```shell strategy 2
+dumpsys activity services <package> 2>/dev/null | grep -c 'isForeground=true'
+```
+
+Iterated over each `VpnClientType` entry. The first package with a count greater than zero is returned.
+
+## Data model
+
+```kotlin ManagedApp.kt
+@Entity(tableName = "managed_apps")
+data class ManagedApp(
+    @PrimaryKey val packageName: String,
+    val group: AppGroup          // stored as String via TypeConverter
+)
+```
+
+`AppGroup` has three values:
+
+| Value | Freeze trigger | Description |
+|-------|---------------|-------------|
+| `LOCAL` | Frozen when VPN turns ON | Apps that must not see VPN (banks, local services) |
+| `VPN_ONLY` | Frozen when VPN turns OFF | Apps that only work through VPN |
+| `LAUNCH_VPN` | Never frozen | Opening the app triggers: freeze LOCAL → start VPN → launch |
+
+## Data flow
+
+A user tap on the main toggle follows this path:
+
+```
+User tap
+  → StealthOrchestrator.enable(client)
+      → ShizukuManager.freezeApp(pkg)     [for each LOCAL app]
+      → VpnClientManager.startVPN(client) [sends am broadcast / am start]
+          → ShizukuManager.execShellCommand(...)
+  → state = ENABLED
+  → UI collects StealthState flow → renders ENABLED indicator
+```
+
+For auto-freeze triggered externally (e.g., user toggles their VPN client directly):
+
+```
+VPN network appears
+  → VpnClientManager.NetworkCallback.onAvailable()
+      → VpnMonitorService.NetworkCallback.onAvailable()
+          → ShizukuManager.freezeApp(pkg)  [for each LOCAL app]
+```
+
+## Tech stack
+
+<CardGroup cols={2}>
+  <Card title="Kotlin + Jetpack Compose Material 3" icon="code">
+    All UI is declarative Compose. State is exposed as `StateFlow` and collected in composables.
+  </Card>
+  <Card title="Shizuku API 13.1.5" icon="key">
+    AIDL `UserService` pattern. Runs privileged `pm` and `am` commands as the `shell` user without root.
+  </Card>
+  <Card title="Room 2.6.1" icon="table">
+    Single table: `managed_apps`. `AppGroup` stored as a string via a `TypeConverter`.
+  </Card>
+  <Card title="ConnectivityManager NetworkCallback" icon="wifi">
+    Real-time VPN network state. Used in both `VpnClientManager` and `VpnMonitorService`.
+  </Card>
+  <Card title="Coroutines 1.8.1" icon="arrows-spin">
+    All Shizuku shell calls run on `Dispatchers.IO`. State updates flow back to the UI via `StateFlow`.
+  </Card>
+  <Card title="ShortcutManager" icon="star">
+    Pinned home screen shortcuts that call `StealthOrchestrator` to freeze/VPN/launch in one tap.
+  </Card>
+</CardGroup>

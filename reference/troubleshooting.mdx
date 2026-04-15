@@ -1,0 +1,114 @@
+---
+title: "Troubleshoot common Anubis issues"
+description: "Fix Anubis issues: Shizuku not running after reboot, grey Start button, permission errors, Always-on VPN conflicts, frozen VPN client, and device quirks."
+---
+
+Most issues with Anubis come down to one of three root causes: Shizuku is not running (or lost its binder after a reboot), a permission was not granted, or a configuration conflict prevents the VPN from being disconnected. Work through the relevant section below — each answer identifies the cause and the exact step to fix it.
+
+## Shizuku issues
+
+<AccordionGroup>
+  <Accordion title="Shizuku not running after reboot">
+    This is expected behaviour. Shizuku does not survive a device reboot — its privileged process is started on demand and the binder dies when the system restarts.
+
+    **Android 11 and newer:** Open the Shizuku app and tap **Start**. It takes about 10 seconds. No computer required.
+
+    **Android 10:** Reconnect your phone to the computer via USB and repeat the ADB shell step from initial setup (copy the command from inside the Shizuku app — the path is unique to your device and changes after updates).
+
+    <Note>
+      If you enabled **Auto-freeze on boot** in Anubis settings, `BootReceiver` waits up to 10 seconds for Shizuku to become available after boot. If Shizuku is not running within that window, both LOCAL and VPN_ONLY groups remain in whatever frozen state they were in at shutdown. Boot-time freezing is skipped silently.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Start button is grey in Shizuku (Android 11+)">
+    The Start button requires Wireless Debugging to be active and the phone to be connected to a Wi-Fi network. If either condition is not met, the button stays inactive.
+
+    **Steps to resolve:**
+    1. Go to **Settings → Developer options → Wireless debugging** and confirm it is turned on.
+    2. Confirm the phone has an active Wi-Fi connection (mobile data alone is not sufficient).
+    3. Toggle Wireless debugging off, wait a moment, then turn it back on.
+    4. Open Shizuku and tap **Start** again.
+
+    **Xiaomi / HyperOS / MIUI:** Look for **Disable permission control** (or a similarly named option) in Developer options and disable it. Without this, the system silently blocks ADB-based tools even when debugging is enabled.
+  </Accordion>
+
+  <Accordion title="Pairing succeeded but Shizuku still won't start">
+    Pairing and starting are two separate steps that use different ports. After pairing completes, the underlying Wireless Debugging session can sometimes go idle.
+
+    Toggle **Wireless Debugging** off and then on again after pairing. Then tap **Start** in Shizuku. This re-establishes the ADB session that Start relies on.
+  </Accordion>
+
+  <Accordion title="Anubis doesn't see Shizuku (permission not granted)">
+    Shizuku requires each app to be explicitly permitted before it can use the privileged binder.
+
+    In the Shizuku app: **Settings → App permissions** → find Anubis in the list → set it to **Allow**.
+
+    Anubis will show a permission request dialog on first launch if Shizuku is already running, but if Shizuku was started after Anubis, the dialog may not appear automatically.
+  </Accordion>
+</AccordionGroup>
+
+## VPN disconnection issues
+
+<AccordionGroup>
+  <Accordion title="Always-on VPN prevents disconnecting">
+    If Android's **Always-on VPN** flag is set for your VPN client, the system will automatically restart the VPN immediately after Anubis disconnects it — before the dummy VPN takeover can complete.
+
+    Remove the Always-on flag: **Settings → Network & Internet → VPN** → tap the gear icon next to your VPN client → disable **Always-on VPN**.
+
+    <Warning>
+      Always-on VPN is a system-level enforcement mechanism. Anubis cannot override it programmatically. You must disable it manually for Anubis to control the VPN connection.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="VPN client itself is frozen">
+    If the selected VPN client has been assigned to any app group in the **Apps** tab, Anubis may freeze it, after which it cannot be started.
+
+    Open the **Apps** tab and check all three groups. Remove the VPN client package from any group it appears in. The VPN client must not be managed by Anubis.
+
+    `StealthOrchestrator.enable()` checks for this condition and returns the error **"VPN client [name] is frozen!"** if the selected client's package is disabled at the time stealth mode is activated.
+  </Accordion>
+</AccordionGroup>
+
+## App freezing issues
+
+<AccordionGroup>
+  <Accordion title="Error: VPN client [name] is frozen">
+    This error appears when you tap the main toggle and the VPN client you have selected in Settings is currently frozen (disabled at the OS level).
+
+    The most common cause is that the VPN client's package was added to one of the app groups. Go to **Apps**, search for the VPN client, and remove it from whichever group it is in. Then try enabling stealth mode again.
+  </Accordion>
+
+  <Accordion title="Apps not freezing after enabling stealth mode">
+    Two things must both be true for freezing to work:
+
+    1. **Shizuku must be running and permission must be granted.** Check the status indicator on the Anubis home screen. If Shizuku shows as unavailable or unpermitted, resolve that first (see the Shizuku section above).
+
+    2. **Apps must be assigned to the LOCAL group.** Open the **Apps** tab and confirm the apps you expect to freeze are listed under the LOCAL / "No VPN" group. Apps not assigned to any group are not managed by Anubis and will not be frozen.
+  </Accordion>
+</AccordionGroup>
+
+## Device-specific issues
+
+<AccordionGroup>
+  <Accordion title="Xiaomi / HyperOS / MIUI">
+    Modern Xiaomi firmware (HyperOS, MIUI 14+) requires a **Mi Account** to be signed in before USB debugging can be enabled. Without it, the USB debugging toggle in Developer options is greyed out.
+
+    Additionally, Xiaomi adds a **permission control** layer on top of ADB that blocks tools like Shizuku from running elevated commands. Look for **Disable permission control** in Developer options and turn it off. The exact label varies by firmware version.
+  </Accordion>
+
+  <Accordion title="Samsung Knox and banking apps">
+    Shizuku does not break Samsung Knox. It does not affect SafetyNet or Play Integrity attestation. Banking apps, Samsung Pay, Sberbank ID, NFC payments, and similar security-sensitive applications continue to work normally.
+
+    Shizuku operates as a wrapper around ADB shell permissions — it does not modify the system partition, does not inject into other processes, and does not trigger root detection.
+  </Accordion>
+
+  <Accordion title="Chinese apps (WeChat, Alipay, UnionPay)">
+    WeChat, Alipay, UnionPay, and similar apps aggressively scan the list of installed packages. Some of these apps treat the presence of ADB tools as evidence of a "modified device" and may permanently block your account.
+
+    There is a documented case of a WeChat account being permanently banned after Shizuku was installed. If any of these apps are critical to you, keep them on a separate device that does not have Shizuku installed.
+
+    <Warning>
+      Account bans from Chinese super-apps are typically permanent and cannot be reversed. Do not install Shizuku on a device you rely on for WeChat, Alipay, or UnionPay if account continuity matters to you.
+    </Warning>
+  </Accordion>
+</AccordionGroup>
